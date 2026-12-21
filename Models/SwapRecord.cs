@@ -22,6 +22,12 @@ public sealed class SlotRestore
 
     /// <summary>本次写入的科目 ID。还原时若发现当前值已被改成别的科目，则跳过，避免覆盖后续手动修改。</summary>
     public Guid WrittenSubjectId { get; set; }
+
+    /// <summary>该格子对应的日期（用于上课前提醒）。</summary>
+    public DateTime Date { get; set; }
+
+    /// <summary>是否已经发过上课提醒。</summary>
+    public bool Notified { get; set; }
 }
 
 /// <summary>
