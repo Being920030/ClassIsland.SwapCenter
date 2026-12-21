@@ -32,6 +32,15 @@ public class Plugin : PluginBase
         // 应用设置 → 调课中心
         services.AddSettingsPage<SwapCenterSettingsPage>();
 
+        // 上课提醒（提醒提供方），失败也不影响调课功能
+        try
+        {
+            services.AddNotificationProvider<SwapNotificationProvider>();
+        }
+        catch (System.Exception ex)
+        {
+            Log.Write($"注册调课提醒失败：{ex.Message}");
+        }
 
         Log.Write("插件初始化完成。");
     }
