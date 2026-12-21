@@ -138,7 +138,7 @@ public sealed class SwapCenterHost : IHostedService
                            (other != null
                                ? $"（与{_engine.Describe(other.Date, other.Index)}对调）"
                                : "");
-                SwapNotificationProvider.Notify(text);
+                SwapToast.Show(text);
             }
         }
 
