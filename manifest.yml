@@ -1,0 +1,9 @@
+id: com.classisland.swapcenter
+name: 调课中心
+description: 把“换课”升级为跨天双向对调。一次操作同时改动两天的课表，支持批量对调、差异预览、撤销与到期自动恢复，默认只影响本次涉及的日期。
+entranceAssembly: ClassIsland.SwapCenter.dll
+apiVersion: 2.1.0.0
+author: Being
+version: 1.0.0.0
+icon: icon.png
+readme: README.md
