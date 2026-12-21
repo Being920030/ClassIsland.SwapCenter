@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ClassIsland.Core.Abstractions.Services;
+using ClassIsland.Shared.Models.Profile;
 using ClassIsland.SwapCenter.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +23,7 @@ public sealed class SwapCenterHost : IHostedService
     private readonly IServiceProvider _services;
     private readonly SwapEngine _engine;
     private readonly SwapRecordStore _store;
+    private readonly ILessonsService _lessonsService;
     private Timer? _timer;
     private DispatcherTimer? _menuTimer;
     private SwapCenterWindow? _window;
@@ -33,11 +35,13 @@ public sealed class SwapCenterHost : IHostedService
     public SwapCenterHost(
         IServiceProvider services,
         SwapEngine engine,
-        SwapRecordStore store)
+        SwapRecordStore store,
+        ILessonsService lessonsService)
     {
         _services = services;
         _engine = engine;
         _store = store;
+        _lessonsService = lessonsService;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -58,15 +62,17 @@ public sealed class SwapCenterHost : IHostedService
                 Log.Write($"定时还原异常：{ex.Message}");
             }
 
-            try
-            {
-                CheckLessonReminders();
-            }
-            catch (Exception ex)
-            {
-                Log.Write($"上课提醒检查异常：{ex.Message}");
-            }
         }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+
+        // 上课时给出调课提醒（和官方的上课提醒同时机）
+        try
+        {
+            _lessonsService.OnClass += OnClassStarted;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"订阅上课事件失败：{ex.Message}");
+        }
 
         // 主菜单可能在启动后重建，定时确保入口还在
         Dispatcher.UIThread.Post(() =>
@@ -90,6 +96,15 @@ public sealed class SwapCenterHost : IHostedService
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            _lessonsService.OnClass -= OnClassStarted;
+        }
+        catch
+        {
+            // 退出阶段取不到服务也无所谓
+        }
+
         _timer?.Dispose();
         _timer = null;
         _menuTimer?.Stop();
@@ -97,54 +112,60 @@ public sealed class SwapCenterHost : IHostedService
         return Task.CompletedTask;
     }
 
-    /// <summary>被调换的课在上课前几分钟提醒一次。</summary>
-    private void CheckLessonReminders()
+    /// <summary>
+    /// 上课时触发：如果这一节正好是被调换过的课，就弹一条和官方「上课提醒」同款的通知。
+    /// </summary>
+    private void OnClassStarted(object? sender, EventArgs e)
     {
-        var now = DateTime.Now;
-        var changed = false;
-
-        foreach (var record in _store.Records.Where(r => !r.IsUndone && !r.IsPermanent))
+        try
         {
-            for (var i = 0; i < record.Restores.Count; i++)
+            var plan = _lessonsService.CurrentClassPlan;
+            var layout = plan?.TimeLayout;
+            var current = _lessonsService.CurrentTimeLayoutItem;
+            if (layout == null || current == null)
             {
-                var side = record.Restores[i];
-                if (side.Notified || side.Date.Date != now.Date || side.Date == DateTime.MinValue)
+                return;
+            }
+
+            var classItems = layout.Layouts.Where(item => item.TimeType == 0).ToList();
+            var index = classItems.FindIndex(item => item.StartTime == current.StartTime);
+            if (index < 0)
+            {
+                return;
+            }
+
+            var today = DateTime.Today;
+            var changed = false;
+
+            foreach (var record in _store.Records.Where(r => !r.IsUndone))
+            {
+                for (var i = 0; i < record.Restores.Count; i++)
                 {
-                    continue;
+                    var side = record.Restores[i];
+                    if (side.Notified || side.Date == DateTime.MinValue ||
+                        side.Date.Date != today || side.Index != index)
+                    {
+                        continue;
+                    }
+
+                    side.Notified = true;
+                    changed = true;
+
+                    var other = record.Restores.Count == 2 ? record.Restores[1 - i] : null;
+                    var text = $"{_engine.Describe(side.Date, side.Index)}：{Show(_engine.GetSubjectName(side.WrittenSubjectId))}" +
+                               (other != null ? $"（与{_engine.Describe(other.Date, other.Index)}对调）" : "");
+                    SwapNotificationProvider.NotifyOnClass(text);
                 }
+            }
 
-                var day = _engine.GetDay(side.Date);
-                if (day == null || side.Index < 0 || side.Index >= day.TimeLabels.Count)
-                {
-                    continue;
-                }
-
-                if (!TimeSpan.TryParse(day.TimeLabels[side.Index], out var start))
-                {
-                    continue;
-                }
-
-                var delta = now.Date + start - now;
-                if (delta > TimeSpan.FromMinutes(5) || delta < TimeSpan.Zero)
-                {
-                    continue;
-                }
-
-                side.Notified = true;
-                changed = true;
-
-                var other = record.Restores.Count == 2 ? record.Restores[1 - i] : null;
-                var text = $"调课提醒：{_engine.Describe(side.Date, side.Index)} 是 {Show(_engine.GetSubjectName(side.WrittenSubjectId))}" +
-                           (other != null
-                               ? $"（与{_engine.Describe(other.Date, other.Index)}对调）"
-                               : "");
-                SwapToast.Show(text);
+            if (changed)
+            {
+                _store.Save();
             }
         }
-
-        if (changed)
+        catch (Exception ex)
         {
-            _store.Save();
+            Log.Write($"上课调课提醒异常：{ex.Message}");
         }
     }
 
