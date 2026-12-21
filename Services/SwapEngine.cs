@@ -134,6 +134,7 @@ public sealed class SwapEngine
 
                 var restoreA = new SlotRestore
                 {
+                    Date = dateA.Date,
                     PlanId = idA.Value,
                     Index = indexA,
                     SubjectId = subjectA,
@@ -142,6 +143,7 @@ public sealed class SwapEngine
                 };
                 var restoreB = new SlotRestore
                 {
+                    Date = dateB.Date,
                     PlanId = idB.Value,
                     Index = indexB,
                     SubjectId = subjectB,
@@ -182,6 +184,7 @@ public sealed class SwapEngine
                 var crossWeek = StartOfWeek(dateA) != StartOfWeek(dateB);
                 var note = crossWeek ? "（跨周，同星期几的其它周同步变化）" : "";
                 Log.Write($"调课成功：{summary}（{(permanent ? "永久" : "仅本次")}）{note}");
+                SwapNotificationProvider.Notify($"已调课：{summary}{note}");
                 return new SwapOutcome(true, $"已对调：{summary}{note}", record);
             }
             catch (Exception ex)
@@ -226,6 +229,7 @@ public sealed class SwapEngine
                 _store.Save();
 
                 Log.Write($"撤销调课：{record.Summary}");
+                SwapNotificationProvider.Notify($"已撤销调课：{record.Summary}");
                 return new SwapOutcome(true, $"已撤销：{record.Summary}", record);
             }
             catch (Exception ex)
