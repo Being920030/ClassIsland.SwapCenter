@@ -57,6 +57,15 @@ public sealed class SwapCenterHost : IHostedService
             {
                 Log.Write($"定时还原异常：{ex.Message}");
             }
+
+            try
+            {
+                CheckLessonReminders();
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"上课提醒检查异常：{ex.Message}");
+            }
         }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
 
         // 主菜单可能在启动后重建，定时确保入口还在
@@ -87,6 +96,59 @@ public sealed class SwapCenterHost : IHostedService
         _menuTimer = null;
         return Task.CompletedTask;
     }
+
+    /// <summary>被调换的课在上课前几分钟提醒一次。</summary>
+    private void CheckLessonReminders()
+    {
+        var now = DateTime.Now;
+        var changed = false;
+
+        foreach (var record in _store.Records.Where(r => !r.IsUndone && !r.IsPermanent))
+        {
+            for (var i = 0; i < record.Restores.Count; i++)
+            {
+                var side = record.Restores[i];
+                if (side.Notified || side.Date.Date != now.Date || side.Date == DateTime.MinValue)
+                {
+                    continue;
+                }
+
+                var day = _engine.GetDay(side.Date);
+                if (day == null || side.Index < 0 || side.Index >= day.TimeLabels.Count)
+                {
+                    continue;
+                }
+
+                if (!TimeSpan.TryParse(day.TimeLabels[side.Index], out var start))
+                {
+                    continue;
+                }
+
+                var delta = now.Date + start - now;
+                if (delta > TimeSpan.FromMinutes(5) || delta < TimeSpan.Zero)
+                {
+                    continue;
+                }
+
+                side.Notified = true;
+                changed = true;
+
+                var other = record.Restores.Count == 2 ? record.Restores[1 - i] : null;
+                var text = $"调课提醒：{_engine.Describe(side.Date, side.Index)} 是 {Show(_engine.GetSubjectName(side.WrittenSubjectId))}" +
+                           (other != null
+                               ? $"（与{_engine.Describe(other.Date, other.Index)}对调）"
+                               : "");
+                SwapNotificationProvider.Notify(text);
+            }
+        }
+
+        if (changed)
+        {
+            _store.Save();
+        }
+    }
+
+    private static string Show(string name) => string.IsNullOrEmpty(name) ? "（空）" : name;
 
     /// <summary>确保「调课中心…」出现在托盘主菜单的一级位置（紧跟「换课…」之后）。</summary>
     private void EnsureMainMenuItem()
