@@ -126,7 +126,7 @@ public sealed class SwapCenterWindow : Window
             Margin = new Thickness(16, 6, 16, 12),
             Spacing = 4
         };
-        _statusText.Text = "点击两个格子即可对调（可以跨天）。";
+        _statusText.Text = "点击两个格子即可对调（可以跨天、跨周，先去另一周点一个格子再翻回来也行）。";
         _statusText.Foreground = TextBrush;
         _statusText.FontSize = 13;
         _statusText.TextWrapping = TextWrapping.Wrap;
@@ -171,16 +171,14 @@ public sealed class SwapCenterWindow : Window
         _grid.ColumnDefinitions.Clear();
         _grid.RowDefinitions.Clear();
 
-        _selectedRef = null;
         _selectedButton = null;
 
         var days = _engine.GetDays(_startDate, 7);
         var maxSlots = days.Where(d => d != null).Select(d => d!.Slots.Count).DefaultIfEmpty(0).Max();
 
-        _rangeText.Text = $"{_startDate:MM/dd} – {_startDate.AddDays(6):MM/dd}";
-
-        var weekStart = SwapEngine.StartOfWeek(DateTime.Today);
-        var weekEnd = weekStart.AddDays(6);
+        var weeks = (int)Math.Round((_startDate.Date - SwapEngine.StartOfWeek(DateTime.Today)).TotalDays / 7);
+        var weekHint = weeks == 0 ? "本周" : weeks > 0 ? $"{weeks} 周后" : $"{-weeks} 周前";
+        _rangeText.Text = $"{_startDate:MM/dd} – {_startDate.AddDays(6):MM/dd} · {weekHint}";
 
         if (maxSlots == 0)
         {
@@ -301,11 +299,7 @@ public sealed class SwapCenterWindow : Window
                 var day = days[c];
                 Control cell;
 
-                if (date < weekStart || date > weekEnd)
-                {
-                    cell = MakeStaticCell("仅限本周", false);
-                }
-                else if (day == null)
+                if (day == null)
                 {
                     cell = MakeStaticCell("无课表", r == 0);
                 }
@@ -322,6 +316,22 @@ public sealed class SwapCenterWindow : Window
                 Grid.SetRow(cell, r + 1);
                 Grid.SetColumn(cell, c + 1);
                 _grid.Children.Add(cell);
+            }
+        }
+
+        // 翻动星期后保留已选中的格子（可以在另一周点第二个格子完成跨周对调）
+        if (_selectedRef is { } kept)
+        {
+            var button = _grid.Children
+                .OfType<Button>()
+                .FirstOrDefault(b => b.Tag is CellRef cr && cr.Equals(kept));
+            if (button != null)
+            {
+                Select(button, kept);
+            }
+            else
+            {
+                _statusText.Text = $"已选择 {_engine.Describe(kept.Date, kept.Index)}（{kept.Date:MM/dd}），翻到对应周再点第二个格子。";
             }
         }
 
