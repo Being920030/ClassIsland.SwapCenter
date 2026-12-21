@@ -120,17 +120,10 @@ public sealed class SwapEngine
                     return new SwapOutcome(false, "所选节次超出课表范围。");
                 }
 
-                if (ReferenceEquals(planA, planB) && indexA == indexB)
+                // 同一星期几的不同周共用一张课表：同一个格子对调没有意义
+                if (idA.Value == idB.Value && indexA == indexB)
                 {
-                    return new SwapOutcome(false, "请选择两个不同的课程。");
-                }
-
-                // 一个 ClassPlan 只对应“星期几”，跨周会命中同一张课表，所以只允许在本周内调课
-                var monday = StartOfWeek(DateTime.Today);
-                var sunday = monday.AddDays(6);
-                if (dateA.Date < monday || dateA.Date > sunday || dateB.Date < monday || dateB.Date > sunday)
-                {
-                    return new SwapOutcome(false, "当前版本只支持在本周（周一至周日）内调课。");
+                    return new SwapOutcome(false, "这两个格子是同一张课表上的同一节（同星期几的其它周共用它），无需对调。");
                 }
 
                 var infoA = planA.Classes[indexA];
@@ -186,8 +179,10 @@ public sealed class SwapEngine
                 _store.Records.Add(record);
                 _store.Save();
 
-                Log.Write($"调课成功：{summary}（{(permanent ? "永久" : "仅本次")}）");
-                return new SwapOutcome(true, $"已对调：{summary}", record);
+                var crossWeek = StartOfWeek(dateA) != StartOfWeek(dateB);
+                var note = crossWeek ? "（跨周，同星期几的其它周同步变化）" : "";
+                Log.Write($"调课成功：{summary}（{(permanent ? "永久" : "仅本次")}）{note}");
+                return new SwapOutcome(true, $"已对调：{summary}{note}", record);
             }
             catch (Exception ex)
             {
